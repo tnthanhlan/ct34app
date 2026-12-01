@@ -180,6 +180,19 @@ function applyHolidayIfNeeded(state, y, m, d, code) {
   if (code === '') return 'L';
   return code;
 }
+// Dung RIENG cho nhanh "tu tinh ma cua CHINH MINH" (khong phai dang di lam bu/doi ca cho ai) trong
+// computeFinalCode. Nguoi Hanh chinh (emp.schedule==='HC') ngay thuong di lam van phong la ma 'X', nhung
+// vao dung ngay Le thi van phong NGHI binh thuong nhu moi nguoi khac - KHONG duoc tu dong doi thanh 'XL'
+// (tuc "di lam ngay Le") chi vi cong thuc chung coi 'X' la ma lam viec. Chi khi nao co PHAN CONG CU THE
+// (ghi de tay o Bang Cong, hoac dang di lam bu ca cho ai do - nhanh do DA return truoc khi toi day roi,
+// xem computeFinalCode) thi moi tinh la lam viec ngay Le. Nguoi CA/TAM (thuc su truc theo vong xoay ca,
+// co the dung lich roi vao dung ngay Le) thi van giu nguyen cach tinh cu (doi X/K1/K2/KD -> ma Le tuong
+// ung), vi ho thuc su co the phai lam viec dung hom do theo vong xoay, khac voi nguoi Hanh chinh.
+function applyHolidayIfNeededSelf(state, y, m, d, code, emp) {
+  if (!isHoliday(state, y, m, d)) return code;
+  if (emp && emp.schedule === 'HC') return 'L';
+  return applyHolidayIfNeeded(state, y, m, d, code);
+}
 // Cac ngay BIEN DOI da xac nhan (tra cuu thang 11/2026) cho rieng nam 2026 - chi seed 1 LAN DUY NHAT
 // (xem seedDefaultHolidaysOnce) de khong "song lai" neu Admin sau nay xoa bot ngay nao do di.
 const DEFAULT_HOLIDAYS_2026 = {
@@ -348,7 +361,7 @@ function computeFinalCode(state, common, emp, y, m, d) {
       if (partner) return applyHolidayIfNeeded(state, y, m, d, computeAutoCode(common, partner, y, m, d));
     }
   }
-  return applyHolidayIfNeeded(state, y, m, d, computeAutoCode(common, emp, y, m, d));
+  return applyHolidayIfNeededSelf(state, y, m, d, computeAutoCode(common, emp, y, m, d), emp);
 }
 // "allow" (M3/+5%/-5%/KSG) gio CHI con 1 nguon duy nhat: emp.allow cua DUNG thang dang xem (vi emp o
 // day luon la 1 phan tu lay tu common.employees cua thang do - xem "Common theo tung thang" o tren).
@@ -581,6 +594,15 @@ async function addMealSheet(wb, state, y, m) {
     if (!isActiveInMonth(emp, y, m)) { ws.addRow([]); return; }
     const count = {}; CODE_ORDER.forEach(c => count[c] = 0);
     for (let d = 1; d <= nDays; d++) {
+      // Nguoi Hanh chinh: ngay thuong di lam van phong KHONG tinh an ca (ho an trua binh thuong nhu moi
+      // nguoi, khong can phu cap an ca) - CHI tinh nhung ngay THAT SU chuyen sang che do lam ca (dang
+      // di lam bu/doi ca cho ai do hom do), dung tinh than "an ca" la phu cap rieng cho nguoi phai lam
+      // ca, khong phai cho ngay hanh chinh thong thuong. Nguoi CA/TAM (von di lam ca moi ngay) khong bi
+      // anh huong, van tinh du nhu truoc.
+      if (emp.schedule === 'HC') {
+        const reg = state.registrations[fmtDate(y, m, d)];
+        if (!reg || !resolveSwapPartnerId(reg, emp.id)) continue;
+      }
       const code = computeFinalCode(state, common, emp, y, m, d);
       count[code] = (count[code] || 0) + 1;
     }

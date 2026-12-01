@@ -85,6 +85,15 @@ function applyHolidayIfNeeded(y, m, d, code){
   if(code==='') return 'L';
   return code;
 }
+// Dung rieng cho nhanh "tu tinh ma cua chinh minh" (khong phai dang di lam bu/doi ca cho ai) trong
+// computeFinalCode - xem giai thich day du trong server/server.js, ham cung ten. Nguoi Hanh chinh
+// (schedule==='HC') ngay Le la nghi binh thuong (khong tu dong thanh XL), tru khi co ghi de tay hoac
+// dang di lam bu ca cho ai do (nhanh do da return truoc khi toi day).
+function applyHolidayIfNeededSelf(y, m, d, code, emp){
+  if(!isHoliday(y, m, d)) return code;
+  if(emp && emp.schedule==='HC') return 'L';
+  return applyHolidayIfNeeded(y, m, d, code);
+}
 async function saveHoliday(dateStr, label){
   if(!state.holidays) state.holidays = {};
   if(!label) delete state.holidays[dateStr]; else state.holidays[dateStr] = label;
@@ -146,7 +155,7 @@ function computeFinalCode(common, emp, y, m, d){
       if(partner) return applyHolidayIfNeeded(y, m, d, computeAutoCode(common, partner, y, m, d));
     }
   }
-  return applyHolidayIfNeeded(y, m, d, computeAutoCode(common, emp, y, m, d));
+  return applyHolidayIfNeededSelf(y, m, d, computeAutoCode(common, emp, y, m, d), emp);
 }
 // emp o day luon la nhan su cua DUNG thang dang xem (lay tu common.employees cua thang do), nen
 // emp.allow la nguon duy nhat - khong con map state.monthlyAllowances rieng nua (da gop/don ben server).
@@ -1317,6 +1326,12 @@ function renderMeal(){
     }
     const count={}; CODE_ORDER.forEach(c=>count[c]=0);
     for(let d=1; d<=nDays; d++){
+      // Nguoi Hanh chinh: chi tinh an ca nhung ngay THAT SU chuyen sang lam ca (dang di lam bu/doi ca
+      // cho ai do hom do) - xem giai thich day du trong server/server.js, cung vi tri tuong duong.
+      if(emp.schedule==='HC'){
+        const reg = state.registrations[fmtDate(viewYear, viewMonth, d)];
+        if(!reg || !resolveSwapPartnerId(reg, emp.id)) continue;
+      }
       const code = computeFinalCode(common, emp, viewYear, viewMonth, d);
       count[code]=(count[code]||0)+1;
     }
