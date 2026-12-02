@@ -217,6 +217,19 @@ function mod8(n) { return ((n % 8) + 8) % 8; }
 function daysInMonth(y, m) { return new Date(y, m + 1, 0).getDate(); }
 function fmtDate(y, m, d) { return y + '-' + String(m + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0'); }
 function isKS(bac) { return (bac || '').toUpperCase().startsWith('KS'); }
+// He so KPI (danh gia hieu qua cong viec hang thang) - chon o tab Common (cot "KPI", canh cot Phu cap
+// them/5%). CHI la DU LIEU duoc LUU va HIEN THI LAI (o tab Bang Cong, tab Tong hop nam, va file Excel
+// xuat ra) de anh Thanh dung tinh 1 KHOAN LUONG KHAC o NGOAI pham vi app nay - KHONG tu dong nhan/cong/
+// tru vao bat ky cot tien/he so nao app nay dang tinh ("Muc luong", "He so luong chuc danh" van giu
+// y nguyen cach tinh cu, khong bi KPI anh huong). Chua chon gi (du lieu cu truoc khi co tinh nang nay)
+// mac dinh la 'A' - chi la gia tri hien thi mac dinh, khong mang y nghia "he so 1.0 ap dung vao dau" nua.
+const KPI_LEVELS = [
+  { code: 'A', heso: 1.0 },
+  { code: 'B', heso: 0.8 },
+  { code: 'C', heso: 0.5 },
+  { code: 'KK', heso: 0.3 },
+];
+function kpiLabel(code) { const f = KPI_LEVELS.find(k => k.code === code) || KPI_LEVELS[0]; return `${f.code} (${f.heso.toFixed(1)})`; }
 function monthKey(y, m) { return `${y}-${String(m + 1).padStart(2, '0')}`; }
 // Nhan su co the "nghi viec" tu 1 thang nao do tro di (vd nghi huu, chuyen cong tac), danh dau bang
 // truong leftAfter = "YYYY-MM" (THANG CUOI CUNG con lam viec). Tu thang NGAY SAU do tro di coi nhu
@@ -240,8 +253,26 @@ function ensureMonthsField(state) {
   // backup/snapshot CU (tu truoc khi co ban fix nay) - moi lan state bi THAY THE toan bo deu tu dong
   // gop/don lai, khong bao gio de co che cu "song lai" ngoai y muon.
   migrateMonthlyAllowancesIntoMonths(state);
+  migrateKpiDefaults(state);
   seedDefaultHolidaysOnce(state);
   return state;
+}
+
+// MOT LAN DUY NHAT (tu dong, moi lan ensureMonthsField chay): dam bao MOI nhan su - ca o goc
+// state.employees (dung lam "hat giong" khi tao thang dau tien) lan trong tung thang cua state.months -
+// co truong "kpi". Du lieu cu (truoc khi co tinh nang nay) chua tung co truong nay, gan mac dinh 'A'
+// (he so 1.0) de KHONG tu dung lam giam luong da tinh cho ai ca, chi anh huong tu luc Admin thuc su
+// vao tab Common chon lai muc KPI khac cho dung thang/dung nguoi.
+function migrateKpiDefaults(state) {
+  let count = 0;
+  (state.employees || []).forEach(e => { if (e.kpi === undefined) { e.kpi = 'A'; count++; } });
+  Object.keys(state.months || {}).forEach(key => {
+    (state.months[key].employees || []).forEach(e => { if (e.kpi === undefined) { e.kpi = 'A'; count++; } });
+  });
+  if (count) {
+    persist();
+    console.log(`[migration] Đã gán mặc định KPI = A (hệ số 1.0) cho ${count} bản ghi nhân sự chưa có cột KPI.`);
+  }
 }
 
 /* ---------------- Common (nhan su/Kip/bac luong/cai dat) tach rieng theo TUNG THANG ----------------
@@ -383,6 +414,9 @@ function employeePayroll(state, common, emp, y, m) {
     + (allow.pct5 ? (ks ? 0.16 : 0.13) : 0)
     - (allow.neg5 ? (ks ? 0.16 : 0.13) : 0)
     + (allow.ksg ? 0.3 : 0);
+  // KPI (emp.kpi) KHONG dung o day - no la du lieu rieng de tinh 1 KHOAN LUONG KHAC (ngoai pham vi ham
+  // nay), KHONG nhan vao "Muc luong"/"He so luong chuc danh" dang tinh trong ham nay. Ham nay gan nhu
+  // NGUYEN VEN truoc khi co KPI, chi luu/hien thi emp.kpi rieng o cac bang (xem kpiLabel()).
   return { mucLuong, phuCap, tongLuongPhuCap: mucLuong + phuCap, hesoCDHieuLuc };
 }
 
@@ -457,15 +491,15 @@ async function buildMonthWorkbook(state, y, m) {
   const ws = wb.addWorksheet(`Thang ${m + 1}-${y}`);
 
   const sumHeaders = ['Công', 'Ca 3', 'Lễ+phép', 'Du lịch', 'Bù lễ', 'Riêng lg', 'Ốm/TN/TS', 'Ca3 lễ', 'Phép', 'Lễ', 'Bù'];
-  const totalCols = 3 + nDays + sumHeaders.length;
+  const totalCols = 4 + nDays + sumHeaders.length;
 
   xlsApplyTitleBlock(ws, totalCols,
     `BẢNG CHẤM CÔNG THÁNG ${String(m + 1).padStart(2, '0')}/${y}`,
     'ĐỘI SỬA CHỮA ĐIỆN CT34');
 
   // 2 dong header: dong thu trong tuan + dong so ngay (giong ban web)
-  const dowRow = ['Nhân sự', 'Mức lương', 'Hệ số lương chức danh'];
-  const dayRow = ['', '', ''];
+  const dowRow = ['Nhân sự', 'Mức lương', 'Hệ số lương chức danh', 'KPI'];
+  const dayRow = ['', '', '', ''];
   for (let d = 1; d <= nDays; d++) {
     const dow = new Date(y, m, d).getDay();
     dowRow.push(XLS_WEEKDAY_SHORT[dow]);
@@ -474,15 +508,15 @@ async function buildMonthWorkbook(state, y, m) {
   sumHeaders.forEach(h => { dowRow.push(h); dayRow.push(''); });
   const headerRow1 = ws.addRow(dowRow); // row 3
   const headerRow2 = ws.addRow(dayRow); // row 4
-  // Merge doc 2 dong cho 3 cot dau va cac cot tong hop
-  for (let c = 1; c <= 3; c++) ws.mergeCells(3, c, 4, c);
-  for (let i = 0; i < sumHeaders.length; i++) ws.mergeCells(3, 3 + nDays + 1 + i, 4, 3 + nDays + 1 + i);
+  // Merge doc 2 dong cho 4 cot dau va cac cot tong hop
+  for (let c = 1; c <= 4; c++) ws.mergeCells(3, c, 4, c);
+  for (let i = 0; i < sumHeaders.length; i++) ws.mergeCells(3, 4 + nDays + 1 + i, 4, 4 + nDays + 1 + i);
 
   const totals = { luong: 0, heso: 0, AJ: 0, AK: 0, AL: 0, AM: 0, AO: 0, AP: 0, AQ: 0, AR: 0, AU: 0, AV: 0, AW: 0 };
 
   xlsGroupedOrder(common, y, m).forEach(item => {
     if (item.type === 'kip') {
-      const row = [item.kip.label, '', ''];
+      const row = [item.kip.label, '', '', ''];
       for (let d = 1; d <= nDays; d++) {
         const idx = mod8(daysSinceAnchor(common, y, m, d) + Number(item.kip.offset || 0));
         row.push(XLS_PHASE_LETTERS[idx] || '·');
@@ -501,7 +535,7 @@ async function buildMonthWorkbook(state, y, m) {
     }
     const emp = item.emp;
     const pay = employeePayroll(state, common, emp, y, m);
-    const row = [emp.name, Math.round(pay.tongLuongPhuCap), Number(pay.hesoCDHieuLuc.toFixed(2))];
+    const row = [emp.name, Math.round(pay.tongLuongPhuCap), Number(pay.hesoCDHieuLuc.toFixed(2)), kpiLabel(emp.kpi)];
     const count = {}; CODE_ORDER.forEach(c => count[c] = 0);
     for (let d = 1; d <= nDays; d++) {
       const code = computeFinalCode(state, common, emp, y, m, d);
@@ -523,7 +557,7 @@ async function buildMonthWorkbook(state, y, m) {
     const r = ws.addRow(row);
     // To vang cac o F
     for (let d = 1; d <= nDays; d++) {
-      if (computeFinalCode(state, common, emp, y, m, d) === 'F') r.getCell(3 + d).fill = XLS_F_FILL;
+      if (computeFinalCode(state, common, emp, y, m, d) === 'F') r.getCell(4 + d).fill = XLS_F_FILL;
     }
 
     totals.luong += pay.tongLuongPhuCap;
@@ -532,7 +566,7 @@ async function buildMonthWorkbook(state, y, m) {
     totals.AP += AP; totals.AQ += AQ; totals.AR += AR; totals.AU += AU; totals.AV += AV; totals.AW += AW;
   });
 
-  const totalRowArr = ['Tổng cộng', Math.round(totals.luong), Number(totals.heso.toFixed(2))];
+  const totalRowArr = ['Tổng cộng', Math.round(totals.luong), Number(totals.heso.toFixed(2)), ''];
   for (let d = 1; d <= nDays; d++) totalRowArr.push('');
   totalRowArr.push(totals.AJ, totals.AK, totals.AL, totals.AM, totals.AO, totals.AP, totals.AQ, totals.AR, totals.AU, totals.AV, totals.AW);
   const totalRowRef = ws.addRow(totalRowArr);
@@ -549,8 +583,8 @@ async function buildMonthWorkbook(state, y, m) {
       cell.border = XLS_BORDER;
       cell.alignment = { vertical: 'middle', horizontal: c === 1 ? 'left' : (c === 2 ? 'right' : 'center') };
       // To nen cot cuoi tuan truoc (uu tien hon mau header) - giong ban web
-      if (c > 3 && c <= 3 + nDays) {
-        const d = c - 3;
+      if (c > 4 && c <= 4 + nDays) {
+        const d = c - 4;
         const dow = new Date(y, m, d).getDay();
         if ((dow === 0 || dow === 6) && !cell.fill) cell.fill = XLS_WEEKEND_FILL;
       }
@@ -561,8 +595,9 @@ async function buildMonthWorkbook(state, y, m) {
   ws.getColumn(1).width = 22;
   ws.getColumn(2).width = 13;
   ws.getColumn(3).width = 10;
-  for (let d = 1; d <= nDays; d++) ws.getColumn(3 + d).width = 4.6;
-  for (let i = 0; i < sumHeaders.length; i++) ws.getColumn(3 + nDays + 1 + i).width = 9;
+  ws.getColumn(4).width = 8;
+  for (let d = 1; d <= nDays; d++) ws.getColumn(4 + d).width = 4.6;
+  for (let i = 0; i < sumHeaders.length; i++) ws.getColumn(4 + nDays + 1 + i).width = 9;
 
   xlsApplyFooter(ws, totalCols, y, m);
   ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 4 }];

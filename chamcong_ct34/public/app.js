@@ -41,6 +41,16 @@ function daysInMonth(y,m){ return new Date(y,m+1,0).getDate(); }
 function fmtDate(y,m,d){ return y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0'); }
 function monthKey(y,m){ return y+'-'+String(m+1).padStart(2,'0'); }
 function isKS(bac){ return (bac||'').toUpperCase().startsWith('KS'); }
+// He so KPI - xem giai thich day du trong server/server.js, hang so/ham cung ten (KPI_LEVELS/kpiLabel).
+// Chon o tab Common (cot "KPI") - CHI la du lieu luu/hien thi lai, KHONG anh huong Muc luong/He so
+// luong chuc danh dang tinh trong app nay (dung de tinh 1 khoan luong khac o ngoai pham vi app).
+const KPI_LEVELS = [
+  { code: 'A', heso: 1.0 },
+  { code: 'B', heso: 0.8 },
+  { code: 'C', heso: 0.5 },
+  { code: 'KK', heso: 0.3 },
+];
+function kpiLabel(code){ const f = KPI_LEVELS.find(k=>k.code===code) || KPI_LEVELS[0]; return `${f.code} (${f.heso.toFixed(1)})`; }
 function escapeHtml(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 // Nhan su co the "nghi viec" tu 1 thang nao do tro di - xem giai thich day du o ham cung ten trong
 // server/server.js (truong leftAfter = "YYYY-MM", thang cuoi cung con lam viec).
@@ -175,6 +185,7 @@ function employeePayroll(common, emp, y, m){
     + (allow.pct5 ? (ks?0.16:0.13) : 0)
     - (allow.neg5 ? (ks?0.16:0.13) : 0)
     + (allow.ksg ? 0.3 : 0);
+  // KPI (emp.kpi) KHONG dung o day - xem giai thich day du o cung vi tri trong server/server.js.
   return { mucLuong, phuCap, tongLuongPhuCap: mucLuong+phuCap, hesoCDHieuLuc };
 }
 function empGroupColor(common, emp){
@@ -382,6 +393,12 @@ function renderCommon(){
         <div class="chk-row"><input type="checkbox" data-f="pct5" ${emp.allow.pct5?'checked':''}> +5% (${ks?'0.16':'0.13'})</div>
         <div class="chk-row"><input type="checkbox" data-f="neg5" ${emp.allow.neg5?'checked':''}> -5% (-${ks?'0.16':'0.13'})</div>
         <div class="chk-row"><input type="checkbox" data-f="ksg" ${emp.allow.ksg?'checked':''}> KSG (+0.3)</div>
+      </td>
+      <td>
+        <select data-f="kpi">
+          ${KPI_LEVELS.map(k=>`<option value="${k.code}" ${emp.kpi===k.code?'selected':''}>${k.code} (${k.heso.toFixed(1)})</option>`).join('')}
+        </select>
+        <div style="font-size:11px;color:var(--ink-soft);margin-top:2px">Chỉ lưu dữ liệu, dùng tính 1 khoản lương khác</div>
       </td>
       <td>
         <select data-f="schedule">
@@ -850,6 +867,12 @@ function buildBangCongRow(emp, nDays){
   hesoTd.style.textAlign = 'center';
   tr.appendChild(hesoTd);
 
+  const kpiTd = document.createElement('td');
+  kpiTd.className = 'wcol';
+  kpiTd.textContent = kpiLabel(emp.kpi);
+  kpiTd.style.textAlign = 'center';
+  tr.appendChild(kpiTd);
+
   const count = {};
   CODE_ORDER.forEach(c=>count[c]=0);
 
@@ -921,6 +944,8 @@ function renderCalendar(){
   rowDate.appendChild(makeTh('',false,false,true));
   rowDow.appendChild(makeTh('Hệ số lương chức danh',false,false,true));
   rowDate.appendChild(makeTh('',false,false,true));
+  rowDow.appendChild(makeTh('KPI',false,false,true));
+  rowDate.appendChild(makeTh('',false,false,true));
   for(let d=1; d<=nDays; d++){
     const dow = new Date(viewYear, viewMonth, d).getDay();
     const wknd = (dow===0||dow===6);
@@ -936,8 +961,8 @@ function renderCalendar(){
 
   const tbody = document.createElement('tbody');
   groupedRenderOrder().forEach(item=>{
-    if(item.type==='kip') tbody.appendChild(kipRowHtml(item.kip, nDays, 2, 11));
-    else if(item.type==='blank') tbody.appendChild(blankRowHtml(nDays, 2, 11));
+    if(item.type==='kip') tbody.appendChild(kipRowHtml(item.kip, nDays, 3, 11));
+    else if(item.type==='blank') tbody.appendChild(blankRowHtml(nDays, 3, 11));
     else tbody.appendChild(buildBangCongRow(item.emp, nDays));
   });
   tbody.appendChild(buildBangCongTotalsRow(nDays));
@@ -990,6 +1015,7 @@ function buildBangCongTotalsRow(nDays){
   hesoTd.style.textAlign = 'center';
   hesoTd.style.fontWeight = '700';
   tr.appendChild(hesoTd);
+  tr.appendChild(document.createElement('td'));
 
   for(let d=1; d<=nDays; d++) tr.appendChild(document.createElement('td'));
 
@@ -1484,10 +1510,10 @@ async function renderTongHopNam(){
   row1.appendChild(legalTh);
   for(let m=0; m<12; m++){
     const th = document.createElement('th');
-    th.colSpan = 4;
+    th.colSpan = 5;
     th.textContent = THN_MONTH_LABELS[m];
     row1.appendChild(th);
-    ['F','M3','+5%','-5%'].forEach(lbl=>{
+    ['F','M3','+5%','-5%','KPI'].forEach(lbl=>{
       const th2 = document.createElement('th');
       th2.textContent = lbl;
       th2.style.fontSize = '10px';
@@ -1581,6 +1607,15 @@ async function renderTongHopNam(){
         saveMonthlyAllowance(empId, year, m, chkM3.checked, chk5.checked, chkNeg5.checked);
       });
       tdNeg5.style.textAlign='center'; tdNeg5.appendChild(chkNeg5); tr.appendChild(tdNeg5);
+
+      // KPI CHI hien thi de theo doi xuyen suot ca nam o day - sua that su phai vao dung tab Common
+      // cua dung thang do (xem giai thich trong note o tab Common).
+      const tdKpi = document.createElement('td');
+      tdKpi.textContent = emp ? kpiLabel(emp.kpi) : '—';
+      tdKpi.style.textAlign = 'center';
+      tdKpi.style.color = 'var(--ink-soft)';
+      tdKpi.title = 'Chỉ để theo dõi — muốn đổi KPI của tháng này, vào tab Common (chọn đúng Tháng/Năm tương ứng).';
+      tr.appendChild(tdKpi);
     }
     const tdTotal = document.createElement('td');
     tdTotal.textContent = totalF;

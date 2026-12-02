@@ -26,7 +26,9 @@ function defaultEmployees() {
     { name: 'Nguyễn Quang Hiếu', dob: '30/12/1986', ngayBatDau: '10/01/2007', chucdanh: 'CN SC điện', thangbang: 'A2.N2', bac: 'CN-3/5', hesoCD: 2.58, phucap: 'none', schedule: 'TAM', offset: 1, kipId: 'C', ghiChu: '', allow: { m3: false, pct5: true, neg5: false, ksg: false } },
     { name: 'Đặng Thế Hưng', dob: '02/06/1990', ngayBatDau: '15/04/2013', chucdanh: 'KS SC điện', thangbang: 'D1.2', bac: 'KS-2/6', hesoCD: 3.25, phucap: 'none', schedule: 'HC', offset: 0, kipId: null, ghiChu: '', allow: { m3: false, pct5: false, neg5: false, ksg: false } }
   ];
-  return list.map((e, i) => Object.assign({ id: 'nv' + (i + 1) }, e));
+  // kpi: he so KPI/hieu qua cong viec hang thang (A=1.0/B=0.8/C=0.5/KK=0.3), mac dinh 'A' cho du lieu
+  // khoi tao moi - xem giai thich day du o server.js (KPI_LEVELS/kpiHeSo/migrateKpiDefaults).
+  return list.map((e, i) => Object.assign({ id: 'nv' + (i + 1), kpi: 'A' }, e));
 }
 
 // Nguon du lieu goc lay tu file "34Phep_Le_Bu.xlsx" nguoi dung cung cap (sheet "Common", cot "Nam bat dau"),
