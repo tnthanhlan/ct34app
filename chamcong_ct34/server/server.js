@@ -505,7 +505,7 @@ async function buildMonthWorkbook(state, y, m) {
     'ĐỘI SỬA CHỮA ĐIỆN CT34');
 
   // 2 dong header: dong thu trong tuan + dong so ngay (giong ban web)
-  const dowRow = ['Nhân sự', 'Mức lương', 'Hệ số lương chức danh', 'KPI', 'Lý do hạ KPI'];
+  const dowRow = ['Nhân sự', 'Mức lương', 'Hệ số lương chức danh', 'KPI', 'Ghi chú'];
   const dayRow = ['', '', '', '', ''];
   for (let d = 1; d <= nDays; d++) {
     const dow = new Date(y, m, d).getDay();
@@ -542,7 +542,7 @@ async function buildMonthWorkbook(state, y, m) {
     }
     const emp = item.emp;
     const pay = employeePayroll(state, common, emp, y, m);
-    const row = [emp.name, Math.round(pay.tongLuongPhuCap), Number(pay.hesoCDHieuLuc.toFixed(2)), kpiLabel(emp.kpi), emp.kpiLyDo || ''];
+    const row = [emp.name, Math.round(pay.tongLuongPhuCap), Number(pay.hesoCDHieuLuc.toFixed(2)), kpiLabel(emp.kpi), emp.ghiChu || ''];
     const count = {}; CODE_ORDER.forEach(c => count[c] = 0);
     for (let d = 1; d <= nDays; d++) {
       const code = computeFinalCode(state, common, emp, y, m, d);

@@ -415,7 +415,7 @@ function renderCommon(){
           ${common.kips.map(k=>`<option value="${k.id}" ${emp.kipId===k.id?'selected':''}>${escapeHtml(k.label||k.id)}</option>`).join('')}
         </select>
       </td>
-      <td><input type="text" data-f="ghiChu" value="${escapeHtml(emp.ghiChu||'')}" placeholder="Lý do ±5%, ghi chú..."></td>
+      <td><input type="text" data-f="ghiChu" value="${escapeHtml(emp.ghiChu||'')}" placeholder="Lý do ±5%/hạ KPI, ghi chú..." title="Dùng chung cho mọi lý do (±5%, hạ KPI...) - hiện lại ở tab Bảng Công, Tổng hợp năm và file Excel."></td>
       <td><input type="text" data-f="ngayBatDau" value="${escapeHtml(emp.ngayBatDau||'')}" placeholder="dd/mm/yyyy" title="Ngày bắt đầu làm việc (dd/mm/yyyy) - dùng để tính Phép năm (luật) ở tab Tổng hợp năm"></td>
       <td><input type="text" data-f="leftAfter" value="${escapeHtml(emp.leftAfter||'')}" placeholder="YYYY-MM" title="Để trống = đang làm việc. Nhập YYYY-MM = nghỉ việc sau tháng đó (VD 2026-09 = nghỉ sau tháng 9/2026, ẩn khỏi các tab từ tháng 10/2026)"></td>
     `;
@@ -879,28 +879,14 @@ function buildBangCongRow(emp, nDays){
   kpiTd.style.textAlign = 'center';
   tr.appendChild(kpiTd);
 
-  // Ly do ha KPI - chi la du lieu luu/hien thi (giong emp.kpi), sua truc tiep o day (Bang Cong) theo
-  // yeu cau, KHONG o tab Common. Dung chung co che saveEmployees() (PUT ca mang common.employees cua
-  // dung thang dang xem) nhu tab Common dang dung cho cac truong khac.
-  const kpiLyDoTd = document.createElement('td');
-  const kpiLyDoInp = document.createElement('input');
-  kpiLyDoInp.type = 'text';
-  kpiLyDoInp.value = emp.kpiLyDo || '';
-  kpiLyDoInp.placeholder = 'Lý do hạ KPI...';
-  kpiLyDoInp.style.width = '100%';
-  kpiLyDoInp.style.fontSize = '11.5px';
-  kpiLyDoInp.style.border = '1px solid transparent';
-  kpiLyDoInp.style.borderRadius = '4px';
-  kpiLyDoInp.style.padding = '3px 4px';
-  kpiLyDoInp.addEventListener('focus', ()=>{ kpiLyDoInp.style.borderColor = 'var(--accent)'; });
-  kpiLyDoInp.addEventListener('change', async ()=>{
-    const freshEmp = common.employees.find(x=>x.id===emp.id) || emp;
-    freshEmp.kpiLyDo = kpiLyDoInp.value;
-    await saveEmployees();
-    renderCalendar();
-  });
-  kpiLyDoTd.appendChild(kpiLyDoInp);
-  tr.appendChild(kpiLyDoTd);
+  // Ghi chu - CHI hien thi lai du lieu cua tab Common (emp.ghiChu, dung chung voi ly do +-5%) - Common
+  // la "goc", sua o day thi tu hien sang day, khong sua truc tiep duoc o Bang Cong nua.
+  const ghiChuTd = document.createElement('td');
+  ghiChuTd.textContent = emp.ghiChu || '—';
+  ghiChuTd.style.fontSize = '11.5px';
+  ghiChuTd.style.color = emp.ghiChu ? 'inherit' : 'var(--ink-soft)';
+  ghiChuTd.title = 'Chỉ để xem — muốn sửa, vào tab Common (cột "Ghi chú") của đúng tháng này.';
+  tr.appendChild(ghiChuTd);
 
   const count = {};
   CODE_ORDER.forEach(c=>count[c]=0);
@@ -981,12 +967,12 @@ function renderCalendar(){
   rowDate.appendChild(makeTh('',false,false,true));
   rowDow.appendChild(makeTh('KPI',false,false,true));
   rowDate.appendChild(makeTh('',false,false,true));
-  const lyDoKpiTh1 = makeTh('Lý do hạ KPI',false);
-  const lyDoKpiTh2 = makeTh('',false);
-  lyDoKpiTh1.style.minWidth = '150px';
-  lyDoKpiTh2.style.minWidth = '150px';
-  rowDow.appendChild(lyDoKpiTh1);
-  rowDate.appendChild(lyDoKpiTh2);
+  const ghiChuTh1 = makeTh('Ghi chú',false);
+  const ghiChuTh2 = makeTh('',false);
+  ghiChuTh1.style.minWidth = '150px';
+  ghiChuTh2.style.minWidth = '150px';
+  rowDow.appendChild(ghiChuTh1);
+  rowDate.appendChild(ghiChuTh2);
   for(let d=1; d<=nDays; d++){
     const dow = new Date(viewYear, viewMonth, d).getDay();
     const wknd = (dow===0||dow===6);
@@ -1576,10 +1562,10 @@ async function renderTongHopNam(){
   row1.appendChild(legalTh);
   for(let m=0; m<12; m++){
     const th = document.createElement('th');
-    th.colSpan = 5;
+    th.colSpan = 6;
     th.textContent = THN_MONTH_LABELS[m];
     row1.appendChild(th);
-    ['F','M3','+5%','-5%','KPI'].forEach(lbl=>{
+    ['F','M3','+5%','-5%','KPI','Ghi chú'].forEach(lbl=>{
       const th2 = document.createElement('th');
       th2.textContent = lbl;
       th2.style.fontSize = '10px';
@@ -1682,6 +1668,18 @@ async function renderTongHopNam(){
       tdKpi.style.color = 'var(--ink-soft)';
       tdKpi.title = 'Chỉ để theo dõi — muốn đổi KPI của tháng này, vào tab Common (chọn đúng Tháng/Năm tương ứng).';
       tr.appendChild(tdKpi);
+
+      // Ghi chu - cung CHI hien thi de theo doi nhu cot KPI o tren, sua that su vao tab Common.
+      const tdGhiChu = document.createElement('td');
+      tdGhiChu.textContent = emp && emp.ghiChu ? emp.ghiChu : '—';
+      tdGhiChu.style.textAlign = 'center';
+      tdGhiChu.style.color = 'var(--ink-soft)';
+      tdGhiChu.style.maxWidth = '140px';
+      tdGhiChu.style.whiteSpace = 'nowrap';
+      tdGhiChu.style.overflow = 'hidden';
+      tdGhiChu.style.textOverflow = 'ellipsis';
+      tdGhiChu.title = (emp && emp.ghiChu ? emp.ghiChu + ' — ' : '') + 'Chỉ để theo dõi — muốn đổi, vào tab Common (chọn đúng Tháng/Năm tương ứng).';
+      tr.appendChild(tdGhiChu);
     }
     const tdTotal = document.createElement('td');
     tdTotal.textContent = totalF;
