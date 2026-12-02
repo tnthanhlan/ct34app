@@ -382,7 +382,10 @@ function resolveSwapPartnerId(reg, empId) {
 function computeFinalCode(state, common, emp, y, m, d) {
   const dateStr = fmtDate(y, m, d);
   const manual = state.grid[emp.id] && state.grid[emp.id][dateStr];
-  if (manual) return manual;
+  // '.' la "da ghi de tay thanh TRONG/khong tinh cong" ro rang - khac voi KHONG co ghi de gi (bo trong
+  // state.grid, roi xuong tinh tu dong/phep/doi ca o duoi). Luu rieng ky hieu nay (thay vi chuoi rong)
+  // vi chuoi rong da duoc dung de nghia "xoa ghi de" (xem setGridCode/route PUT /api/state/grid).
+  if (manual) return manual === '.' ? '' : manual;
   const reg = state.registrations[dateStr];
   if (reg) {
     if (reg.phep && reg.phep.includes(emp.id)) return 'F';
@@ -425,6 +428,10 @@ const XLS_WEEKEND_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: '
 const XLS_HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F3F5' } };
 const XLS_F_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFE08A' } };
 const XLS_TOTAL_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EEF2' } };
+// To vang nhat/chu do rieng cho ngay Le trong file Excel (khac mau voi XLS_F_FILL de phan biet nghi
+// phep thuong voi nghi Le) - ap dung cho ca hang header (ngay nao la Le) lan cac o du lieu tung nguoi.
+const XLS_HOLIDAY_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF6D8' } };
+const XLS_HOLIDAY_FONT_COLOR = { argb: 'FFC0392B' };
 const XLS_PHASE_LETTERS = ['S', 'S', '', 'C', 'C', 'Đ', 'Đ', ''];
 const XLS_WEEKDAY_SHORT = ['CN', 'Thai', 'Tba', 'Ttư', 'Tnăm', 'Tsáu', 'Tbảy'];
 
@@ -491,15 +498,15 @@ async function buildMonthWorkbook(state, y, m) {
   const ws = wb.addWorksheet(`Thang ${m + 1}-${y}`);
 
   const sumHeaders = ['Công', 'Ca 3', 'Lễ+phép', 'Du lịch', 'Bù lễ', 'Riêng lg', 'Ốm/TN/TS', 'Ca3 lễ', 'Phép', 'Lễ', 'Bù'];
-  const totalCols = 4 + nDays + sumHeaders.length;
+  const totalCols = 5 + nDays + sumHeaders.length;
 
   xlsApplyTitleBlock(ws, totalCols,
     `BẢNG CHẤM CÔNG THÁNG ${String(m + 1).padStart(2, '0')}/${y}`,
     'ĐỘI SỬA CHỮA ĐIỆN CT34');
 
   // 2 dong header: dong thu trong tuan + dong so ngay (giong ban web)
-  const dowRow = ['Nhân sự', 'Mức lương', 'Hệ số lương chức danh', 'KPI'];
-  const dayRow = ['', '', '', ''];
+  const dowRow = ['Nhân sự', 'Mức lương', 'Hệ số lương chức danh', 'KPI', 'Lý do hạ KPI'];
+  const dayRow = ['', '', '', '', ''];
   for (let d = 1; d <= nDays; d++) {
     const dow = new Date(y, m, d).getDay();
     dowRow.push(XLS_WEEKDAY_SHORT[dow]);
@@ -508,15 +515,15 @@ async function buildMonthWorkbook(state, y, m) {
   sumHeaders.forEach(h => { dowRow.push(h); dayRow.push(''); });
   const headerRow1 = ws.addRow(dowRow); // row 3
   const headerRow2 = ws.addRow(dayRow); // row 4
-  // Merge doc 2 dong cho 4 cot dau va cac cot tong hop
-  for (let c = 1; c <= 4; c++) ws.mergeCells(3, c, 4, c);
-  for (let i = 0; i < sumHeaders.length; i++) ws.mergeCells(3, 4 + nDays + 1 + i, 4, 4 + nDays + 1 + i);
+  // Merge doc 2 dong cho 5 cot dau va cac cot tong hop
+  for (let c = 1; c <= 5; c++) ws.mergeCells(3, c, 4, c);
+  for (let i = 0; i < sumHeaders.length; i++) ws.mergeCells(3, 5 + nDays + 1 + i, 4, 5 + nDays + 1 + i);
 
   const totals = { luong: 0, heso: 0, AJ: 0, AK: 0, AL: 0, AM: 0, AO: 0, AP: 0, AQ: 0, AR: 0, AU: 0, AV: 0, AW: 0 };
 
   xlsGroupedOrder(common, y, m).forEach(item => {
     if (item.type === 'kip') {
-      const row = [item.kip.label, '', '', ''];
+      const row = [item.kip.label, '', '', '', ''];
       for (let d = 1; d <= nDays; d++) {
         const idx = mod8(daysSinceAnchor(common, y, m, d) + Number(item.kip.offset || 0));
         row.push(XLS_PHASE_LETTERS[idx] || '·');
@@ -535,7 +542,7 @@ async function buildMonthWorkbook(state, y, m) {
     }
     const emp = item.emp;
     const pay = employeePayroll(state, common, emp, y, m);
-    const row = [emp.name, Math.round(pay.tongLuongPhuCap), Number(pay.hesoCDHieuLuc.toFixed(2)), kpiLabel(emp.kpi)];
+    const row = [emp.name, Math.round(pay.tongLuongPhuCap), Number(pay.hesoCDHieuLuc.toFixed(2)), kpiLabel(emp.kpi), emp.kpiLyDo || ''];
     const count = {}; CODE_ORDER.forEach(c => count[c] = 0);
     for (let d = 1; d <= nDays; d++) {
       const code = computeFinalCode(state, common, emp, y, m, d);
@@ -555,9 +562,10 @@ async function buildMonthWorkbook(state, y, m) {
     const AW = count['B'] + count['BL'];
     row.push(AJ, AK, AL, AM, AO, AP, AQ, AR, AU, AV, AW);
     const r = ws.addRow(row);
-    // To vang cac o F
+    // To vang cac o F (uu tien hon ngay Le - xem vong lap dinh dang chung ben duoi, ap dung mau Le cho
+    // CAC O CON LAI chua duoc to mau gi o day).
     for (let d = 1; d <= nDays; d++) {
-      if (computeFinalCode(state, common, emp, y, m, d) === 'F') r.getCell(4 + d).fill = XLS_F_FILL;
+      if (computeFinalCode(state, common, emp, y, m, d) === 'F') r.getCell(5 + d).fill = XLS_F_FILL;
     }
 
     totals.luong += pay.tongLuongPhuCap;
@@ -566,27 +574,38 @@ async function buildMonthWorkbook(state, y, m) {
     totals.AP += AP; totals.AQ += AQ; totals.AR += AR; totals.AU += AU; totals.AV += AV; totals.AW += AW;
   });
 
-  const totalRowArr = ['Tổng cộng', Math.round(totals.luong), Number(totals.heso.toFixed(2)), ''];
+  const totalRowArr = ['Tổng cộng', Math.round(totals.luong), Number(totals.heso.toFixed(2)), '', ''];
   for (let d = 1; d <= nDays; d++) totalRowArr.push('');
   totalRowArr.push(totals.AJ, totals.AK, totals.AL, totals.AM, totals.AO, totals.AP, totals.AQ, totals.AR, totals.AU, totals.AV, totals.AW);
   const totalRowRef = ws.addRow(totalRowArr);
   totalRowRef.eachCell({ includeEmpty: true }, (cell) => { cell.fill = XLS_TOTAL_FILL; });
 
-  // Dinh dang chung: font, border, alignment, to nen cuoi tuan
+  // Dinh dang chung: font, border, alignment, to nen cuoi tuan/ngay Le
   const lastRow = ws.rowCount;
   for (let r = 3; r <= lastRow; r++) {
     const row = ws.getRow(r);
     for (let c = 1; c <= totalCols; c++) {
       const cell = row.getCell(c);
-      if (!cell.font) cell.font = { name: 'Times New Roman', size: 12, bold: (r === 3 || r === 4 || r === lastRow) };
-      else cell.font = Object.assign({ name: 'Times New Roman', size: 12 }, cell.font);
+      const isDayCol = c > 5 && c <= 5 + nDays;
+      const d = isDayCol ? c - 5 : null;
+      const hol = isDayCol ? isHoliday(state, y, m, d) : false;
+      if (!cell.font) {
+        cell.font = { name: 'Times New Roman', size: 12, bold: (r === 3 || r === 4 || r === lastRow) };
+        // Chu do rieng cho ngay Le - CA hang header (r=3/4, de biet ngay nao la Le) LAN o du lieu tung
+        // nguoi (tru o da to vang F o tren - nhan biet qua cell.fill da duoc gan XLS_F_FILL truoc do).
+        if (hol && cell.fill !== XLS_F_FILL) cell.font.color = XLS_HOLIDAY_FONT_COLOR;
+      } else {
+        cell.font = Object.assign({ name: 'Times New Roman', size: 12 }, cell.font);
+      }
       cell.border = XLS_BORDER;
-      cell.alignment = { vertical: 'middle', horizontal: c === 1 ? 'left' : (c === 2 ? 'right' : 'center') };
-      // To nen cot cuoi tuan truoc (uu tien hon mau header) - giong ban web
-      if (c > 4 && c <= 4 + nDays) {
-        const d = c - 4;
-        const dow = new Date(y, m, d).getDay();
-        if ((dow === 0 || dow === 6) && !cell.fill) cell.fill = XLS_WEEKEND_FILL;
+      cell.alignment = { vertical: 'middle', horizontal: (c === 1 || c === 5) ? 'left' : (c === 2 ? 'right' : 'center') };
+      // To nen ngay Le (vang nhat) UU TIEN hon cuoi tuan - giong ban web; o nao da to vang F roi thi giu nguyen.
+      if (isDayCol) {
+        if (hol && !cell.fill) cell.fill = XLS_HOLIDAY_FILL;
+        else {
+          const dow = new Date(y, m, d).getDay();
+          if ((dow === 0 || dow === 6) && !cell.fill) cell.fill = XLS_WEEKEND_FILL;
+        }
       }
       if ((r === 3 || r === 4) && !cell.fill) cell.fill = XLS_HEADER_FILL;
     }
@@ -596,8 +615,9 @@ async function buildMonthWorkbook(state, y, m) {
   ws.getColumn(2).width = 13;
   ws.getColumn(3).width = 10;
   ws.getColumn(4).width = 8;
-  for (let d = 1; d <= nDays; d++) ws.getColumn(4 + d).width = 4.6;
-  for (let i = 0; i < sumHeaders.length; i++) ws.getColumn(4 + nDays + 1 + i).width = 9;
+  ws.getColumn(5).width = 22;
+  for (let d = 1; d <= nDays; d++) ws.getColumn(5 + d).width = 4.6;
+  for (let i = 0; i < sumHeaders.length; i++) ws.getColumn(5 + nDays + 1 + i).width = 9;
 
   xlsApplyFooter(ws, totalCols, y, m);
   ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 4 }];

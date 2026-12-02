@@ -155,7 +155,9 @@ function resolveSwapPartnerId(reg, empId){
 function computeFinalCode(common, emp, y, m, d){
   const dateStr = fmtDate(y,m,d);
   const manual = state.grid[emp.id] && state.grid[emp.id][dateStr];
-  if(manual) return manual;
+  // '.' = da ghi de tay thanh TRONG/khong tinh cong - xem giai thich day du o ham cung ten trong
+  // server/server.js. Khac voi KHONG co ghi de gi (rot xuong tinh tu dong/phep/doi ca o duoi).
+  if(manual) return manual==='.' ? '' : manual;
   const reg = state.registrations[dateStr];
   if(reg){
     if(reg.phep && reg.phep.includes(emp.id)) return 'F';
@@ -773,9 +775,13 @@ function renderLegendBar(){
   }).join('');
 }
 function codeSelectHtml(current){
+  // O trong (c==='') dung GIA TRI '.' rieng cho option nay (thay vi chuoi rong) - de khi chon no,
+  // setGridCode luu That mot ghi de "trong ro rang" thay vi bi hieu nham la "xoa ghi de" (chuoi rong
+  // van la ky hieu rieng cho "xoa ghi de" o setGridCode) - xem giai thich day du o computeFinalCode.
   return CODE_ORDER.map(c=>{
     const label = c==='' ? '·' : c;
-    return `<option value="${c}" ${c===current?'selected':''}>${label}</option>`;
+    const val = c==='' ? '.' : c;
+    return `<option value="${val}" ${c===current?'selected':''}>${label}</option>`;
   }).join('');
 }
 async function setGridCode(empId, dateStr, code){
@@ -873,6 +879,29 @@ function buildBangCongRow(emp, nDays){
   kpiTd.style.textAlign = 'center';
   tr.appendChild(kpiTd);
 
+  // Ly do ha KPI - chi la du lieu luu/hien thi (giong emp.kpi), sua truc tiep o day (Bang Cong) theo
+  // yeu cau, KHONG o tab Common. Dung chung co che saveEmployees() (PUT ca mang common.employees cua
+  // dung thang dang xem) nhu tab Common dang dung cho cac truong khac.
+  const kpiLyDoTd = document.createElement('td');
+  const kpiLyDoInp = document.createElement('input');
+  kpiLyDoInp.type = 'text';
+  kpiLyDoInp.value = emp.kpiLyDo || '';
+  kpiLyDoInp.placeholder = 'Lý do hạ KPI...';
+  kpiLyDoInp.style.width = '100%';
+  kpiLyDoInp.style.fontSize = '11.5px';
+  kpiLyDoInp.style.border = '1px solid transparent';
+  kpiLyDoInp.style.borderRadius = '4px';
+  kpiLyDoInp.style.padding = '3px 4px';
+  kpiLyDoInp.addEventListener('focus', ()=>{ kpiLyDoInp.style.borderColor = 'var(--accent)'; });
+  kpiLyDoInp.addEventListener('change', async ()=>{
+    const freshEmp = common.employees.find(x=>x.id===emp.id) || emp;
+    freshEmp.kpiLyDo = kpiLyDoInp.value;
+    await saveEmployees();
+    renderCalendar();
+  });
+  kpiLyDoTd.appendChild(kpiLyDoInp);
+  tr.appendChild(kpiLyDoTd);
+
   const count = {};
   CODE_ORDER.forEach(c=>count[c]=0);
 
@@ -894,6 +923,12 @@ function buildBangCongRow(emp, nDays){
     } else if(swapColor){
       sel.style.background = swapColor;
       sel.style.color = '#1F2933';
+    } else if(isHoliday(viewYear, viewMonth, d)){
+      // To vang nhat/chu do rieng cho ngay Le (khac mau voi F de phan biet nghi phep thuong voi nghi Le) -
+      // ap dung cho MOI nguoi, bat ke ma cuoi cung la gi (L/XL/XLĐ/K1L/K2L/KDL...), tru khi da uu tien F
+      // hoac dang to mau cap doi ca (2 nhanh tren).
+      sel.style.background = '#FFF6D8';
+      sel.style.color = '#C0392B';
     } else {
       sel.style.background = '#fff';
       sel.style.color = code ? '#1F2933' : '#b7bec5';
@@ -946,6 +981,12 @@ function renderCalendar(){
   rowDate.appendChild(makeTh('',false,false,true));
   rowDow.appendChild(makeTh('KPI',false,false,true));
   rowDate.appendChild(makeTh('',false,false,true));
+  const lyDoKpiTh1 = makeTh('Lý do hạ KPI',false);
+  const lyDoKpiTh2 = makeTh('',false);
+  lyDoKpiTh1.style.minWidth = '150px';
+  lyDoKpiTh2.style.minWidth = '150px';
+  rowDow.appendChild(lyDoKpiTh1);
+  rowDate.appendChild(lyDoKpiTh2);
   for(let d=1; d<=nDays; d++){
     const dow = new Date(viewYear, viewMonth, d).getDay();
     const wknd = (dow===0||dow===6);
@@ -961,8 +1002,8 @@ function renderCalendar(){
 
   const tbody = document.createElement('tbody');
   groupedRenderOrder().forEach(item=>{
-    if(item.type==='kip') tbody.appendChild(kipRowHtml(item.kip, nDays, 3, 11));
-    else if(item.type==='blank') tbody.appendChild(blankRowHtml(nDays, 3, 11));
+    if(item.type==='kip') tbody.appendChild(kipRowHtml(item.kip, nDays, 4, 11));
+    else if(item.type==='blank') tbody.appendChild(blankRowHtml(nDays, 4, 11));
     else tbody.appendChild(buildBangCongRow(item.emp, nDays));
   });
   tbody.appendChild(buildBangCongTotalsRow(nDays));
@@ -1015,6 +1056,7 @@ function buildBangCongTotalsRow(nDays){
   hesoTd.style.textAlign = 'center';
   hesoTd.style.fontWeight = '700';
   tr.appendChild(hesoTd);
+  tr.appendChild(document.createElement('td'));
   tr.appendChild(document.createElement('td'));
 
   for(let d=1; d<=nDays; d++) tr.appendChild(document.createElement('td'));
@@ -1092,6 +1134,7 @@ document.getElementById('modeSwap').addEventListener('click', ()=>{
 function getCurrentLeaveCode(dateStr, empId){
   if(isPhep(dateStr, empId)) return 'F';
   const g = state.grid[empId] && state.grid[empId][dateStr];
+  if(g==='.') return '.';
   if(g && LEAVE_TYPES.includes(g)) return g;
   return '';
 }
@@ -1147,6 +1190,15 @@ function openLeavePopup(anchorEl, dateStr, empId){
     item.addEventListener('click', ()=>applyLeaveChoice(dateStr, empId, code));
     pop.appendChild(item);
   });
+  // "." = ghi de tay thanh TRONG/khong tinh cong (khac voi "Bo chon" ben duoi - cai do XOA han ghi
+  // de, tro ve tu tinh theo lich/doi ca, co the KHONG ra trong neu hom do von di lam theo lich).
+  const blankMeta = CODES[''];
+  const blankItem = document.createElement('div');
+  blankItem.className = 'leave-popup-item' + (current==='.' ? ' active' : '');
+  blankItem.innerHTML = `<span class="leave-popup-swatch" style="background:${blankMeta.color}"></span><span class="leave-popup-code">·</span><span>${blankMeta.name}</span>`;
+  blankItem.addEventListener('click', ()=>applyLeaveChoice(dateStr, empId, '.'));
+  pop.appendChild(blankItem);
+
   const clearItem = document.createElement('div');
   clearItem.className = 'leave-popup-item leave-popup-clear';
   clearItem.textContent = '✕ Bỏ chọn (xoá đăng ký nghỉ)';
@@ -1220,15 +1272,17 @@ function buildDangKyRow(emp, nDays){
     const pending = pendingSwap && pendingSwap.dateStr===dateStr && pendingSwap.empId===emp.id;
     const td = document.createElement('td');
     if(wknd) td.classList.add('weekend');
+    const leaveMeta = leaveCode ? CODES[leaveCode==='.' ? '' : leaveCode] : null;
     const div = document.createElement('div');
     div.className = 'dk-cell' + (leaveCode?' dk-leave':'') + (pending?' dk-pending':'');
     if(leaveCode){
-      div.style.background = CODES[leaveCode] ? CODES[leaveCode].color : '#FFE08A';
+      div.style.background = leaveMeta ? leaveMeta.color : '#FFE08A';
+      if(leaveCode==='.' && leaveMeta) div.style.color = leaveMeta.text || '#5B6570'; // nen vang xam nhat, chu trang mac dinh kho doc
     } else if(pairColor){
       div.style.background = pairColor;
     }
     div.textContent = leaveCode || (partner ? '⇄' : '');
-    if(leaveCode) div.title = CODES[leaveCode] ? (leaveCode+' — '+CODES[leaveCode].name) : leaveCode;
+    if(leaveCode) div.title = leaveMeta ? ((leaveCode==='.'?'·':leaveCode)+' — '+leaveMeta.name) : leaveCode;
     if(partner) div.title = 'Đổi ca với: ' + empNameById(partner);
     div.addEventListener('click', (ev)=>onRegCellClick(ev.currentTarget, dateStr, emp.id));
     td.appendChild(div);
@@ -1311,9 +1365,9 @@ function renderRegSummary(nDays){
     const dateStr = fmtDate(viewYear, viewMonth, d);
     common.employees.forEach(emp=>{
       const g = state.grid[emp.id] && state.grid[emp.id][dateStr];
-      if(g && g!=='F' && LEAVE_TYPES.includes(g)){
-        const meta = CODES[g];
-        lines.push(`Ngày ${d}: <b>${escapeHtml(emp.name)}</b> đăng ký <b>${g}</b> — ${escapeHtml(meta ? meta.name : '')}`);
+      if(g && g!=='F' && (LEAVE_TYPES.includes(g) || g==='.')){
+        const meta = CODES[g==='.' ? '' : g];
+        lines.push(`Ngày ${d}: <b>${escapeHtml(emp.name)}</b> đăng ký <b>${g==='.'?'·':g}</b> — ${escapeHtml(meta ? meta.name : '')}`);
       }
     });
   }
@@ -1484,8 +1538,20 @@ async function renderTongHopNam(){
   // Nhan su gio la CUA RIENG TUNG THANG, nen tab nay (xuyen suot ca nam) phai tai Common cua CA 12
   // THANG roi hop nhat lai theo id nhan su - ai lam thang nao thi tinh dung theo ban ghi thang do
   // (dung khi co nguoi doi lich/nghi giua nam, khong con dung 1 danh sach nhan su chung cho ca nam nua).
+  // LUU Y: tai THANG, KHONG dung getCommon() (co cache o client) - tab nay tong hop xuyen suot 12
+  // thang nen rat de bi "ket" du lieu cu neu 1 thang nao do da tung duoc cache tu truoc khi co sua
+  // (vd KPI) - luon lay THANG TUOI nhat tu server, roi moi cap nhat lai cache cho cac tab khac dung chung.
   const monthCommons = [];
-  for(let m=0; m<12; m++){ monthCommons.push(await getCommon(year, m)); }
+  for(let m=0; m<12; m++){
+    const key = year+'-'+(m+1);
+    const fresh = await api('GET', `/api/month/${year}/${m+1}`);
+    commonCache[key] = fresh;
+    // Neu thang nay DUNG LA thang dang active o cac tab khac (Common/Bang Cong), phai gan lai luon
+    // bien "common" toan cuc cho TRUNG VOI ban moi vua tai - neu khong, "common" se tro ve 1 object
+    // CU khac voi commonCache[key] moi nay, lan sau sua o tab Common se ghi de nham len du lieu cu.
+    if(key === viewYear+'-'+(viewMonth+1)) common = fresh;
+    monthCommons.push(fresh);
+  }
   const empOrder = []; const seenEmp = new Set(); const displayName = {};
   monthCommons.forEach(c=>{
     c.employees.forEach(e=>{
